@@ -21,7 +21,8 @@ async function makeLinkedCustomer(orgId: string, oaId: string, lineUserId: strin
     data: {
       orgId, customerId: customer.id, bankAccountId: bank.id, billNo: 1, principalAmount: amount,
       installmentAmount: amount, cycleType: "interval_days", cycleDays: 7, totalInstallments: 2, startDate: today,
-      installments: { create: [{ installmentNo: 1, dueDate: today, amountDue: amount }, { installmentNo: 2, dueDate: today, amountDue: amount }] },
+      // Distinct due dates — (billPlanId, dueDate) is unique.
+      installments: { create: [{ installmentNo: 1, dueDate: today, amountDue: amount }, { installmentNo: 2, dueDate: new Date(today.getTime() + 7 * 86400000), amountDue: amount }] },
     },
     include: { installments: true },
   });

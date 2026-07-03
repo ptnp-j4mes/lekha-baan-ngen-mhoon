@@ -1,9 +1,13 @@
 import { createHmac, timingSafeEqual } from "node:crypto";
+import { decryptSecret } from "./crypto";
+
+// All functions here accept the OA secret/token as stored (possibly column-encrypted) and
+// decrypt at this boundary — call sites never handle plaintext LINE credentials.
 
 // Verify a LINE webhook signature against the given channel secret (HMAC-SHA256, base64).
 export function verifySignature(rawBody: string, signature: string | undefined, channelSecret: string): boolean {
   if (!channelSecret || !signature) return false;
-  const expected = createHmac("sha256", channelSecret).update(rawBody).digest("base64");
+  const expected = createHmac("sha256", decryptSecret(channelSecret)).update(rawBody).digest("base64");
   const a = Buffer.from(expected);
   const b = Buffer.from(signature);
   return a.length === b.length && timingSafeEqual(a, b);
@@ -13,6 +17,7 @@ type PushResult = { status: "sent" | "failed"; response?: unknown; error?: strin
 
 // Push a text message using a specific OA's access token.
 export async function pushMessage(to: string, text: string, accessToken: string): Promise<PushResult> {
+  accessToken = decryptSecret(accessToken);
   if (!accessToken) {
     // ponytail: no token (dev / unconfigured OA) -> pretend sent so the flow runs offline.
     return { status: "sent", response: { mock: true } };
@@ -54,6 +59,7 @@ export async function getGroupMemberName(
   source: { groupId?: string; roomId?: string; userId?: string },
   accessToken: string
 ): Promise<string | null> {
+  accessToken = decryptSecret(accessToken);
   if (!accessToken || !source.userId) return null;
   const base = source.groupId
     ? `group/${source.groupId}`
@@ -74,6 +80,7 @@ export async function getGroupMemberName(
 
 // Fetch a LINE group's name (for reports).
 export async function getGroupName(groupId: string, accessToken: string): Promise<string | null> {
+  accessToken = decryptSecret(accessToken);
   if (!accessToken || !groupId) return null;
   try {
     const res = await fetch(`https://api.line.me/v2/bot/group/${groupId}/summary`, {
@@ -88,6 +95,7 @@ export async function getGroupName(groupId: string, accessToken: string): Promis
 
 // Download image content for a LINE message id using a specific OA's access token.
 export async function getMessageContent(messageId: string, accessToken: string): Promise<Buffer> {
+  accessToken = decryptSecret(accessToken);
   if (!accessToken) return Buffer.from(`mock-slip-${messageId}`); // ponytail: dev stub
   const res = await fetch(`https://api-data.line.me/v2/bot/message/${messageId}/content`, {
     headers: { Authorization: `Bearer ${accessToken}` },

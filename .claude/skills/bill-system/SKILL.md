@@ -53,6 +53,6 @@ Then `.use(fooRoutes)` in `backend/src/app.ts`. Validate auth + money + LINE bod
 
 ## Secrets
 
-Never log or return channel secrets / tokens / passwords (pino redaction in `backend/src/lib/logger.ts`). `.env` is gitignored — only `.env.example` is committed. Prod fails fast on default secrets (`backend/src/env.ts`).
+Never log or return channel secrets / tokens / passwords (pino redaction in `backend/src/lib/logger.ts`). `.env` is gitignored — only `.env.example` is committed. Prod fails fast on default secrets and a missing `SECRETS_ENC_KEY` (`backend/src/env.ts`). LINE OA secrets are column-encrypted (AES-256-GCM, `backend/src/lib/crypto.ts`); decryption happens only inside `backend/src/lib/line.ts` — pass stored values through, never decrypt at call sites. Re-encrypt legacy plaintext rows with `bun scripts/encrypt-oa-secrets.ts`.
 
 See `vault/` for architecture/data-model/flow notes, and `backend/README.md` for setup.

@@ -1,5 +1,6 @@
 import { prisma } from "../src/lib/prisma";
 import { env } from "../src/env";
+import { encryptSecret } from "../src/lib/crypto";
 
 async function main() {
   // Super admin (platform admin) with username/password login.
@@ -37,8 +38,8 @@ async function main() {
         orgId: org.id,
         name: "Default OA",
         channelId: env.lineLoginChannelId || "dev",
-        channelSecret: env.lineChannelSecret || "",
-        channelAccessToken: env.lineAccessToken || "",
+        channelSecret: encryptSecret(env.lineChannelSecret || ""),
+        channelAccessToken: encryptSecret(env.lineAccessToken || ""),
       },
     });
   }

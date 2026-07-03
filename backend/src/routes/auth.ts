@@ -10,15 +10,37 @@ const AUTHORIZE = "https://access.line.me/oauth2/v2.1/authorize";
 const TOKEN = "https://api.line.me/oauth2/v2.1/token";
 const PROFILE = "https://api.line.me/v2/profile";
 
+// Brute-force guard on password login: max N failures per username per window.
+// ponytail: in-memory map, resets on restart; move to a DB/redis counter if you run multiple instances.
+const LOGIN_MAX_FAILS = 10;
+const LOGIN_WINDOW_MS = 15 * 60_000;
+const loginFails = new Map<string, { count: number; first: number }>();
+function checkLoginRate(username: string) {
+  const f = loginFails.get(username);
+  if (!f || Date.now() - f.first > LOGIN_WINDOW_MS) return;
+  if (f.count >= LOGIN_MAX_FAILS) throw new ApiError("UNAUTHORIZED", "พยายามเข้าสู่ระบบบ่อยเกินไป กรุณารอ 15 นาที");
+}
+function noteLoginFail(username: string) {
+  const now = Date.now();
+  const f = loginFails.get(username);
+  if (!f || now - f.first > LOGIN_WINDOW_MS) loginFails.set(username, { count: 1, first: now });
+  else f.count++;
+}
+
 export const authRoutes = new Elysia({ prefix: "/api/auth" })
   // Username + password login (for super admin / non-LINE accounts). Argon2 via Bun.password.
   .post("/login", async ({ body }: any) => {
     const { username, password } = body ?? {};
     if (!username || !password) throw new ApiError("VALIDATION_ERROR", "username and password are required");
+    checkLoginRate(username);
     const u = await prisma.adminUser.findUnique({ where: { username } });
     const okPw = u?.passwordHash ? await Bun.password.verify(password, u.passwordHash) : false;
-    if (!u || !okPw) throw new ApiError("UNAUTHORIZED", "username หรือ password ไม่ถูกต้อง");
+    if (!u || !okPw) {
+      noteLoginFail(username);
+      throw new ApiError("UNAUTHORIZED", "username หรือ password ไม่ถูกต้อง");
+    }
     if (!u.isActive) throw new ApiError("FORBIDDEN", "บัญชีถูกปิดใช้งาน");
+    loginFails.delete(username);
     await prisma.adminUser.update({ where: { id: u.id }, data: { lastLoginAt: new Date() } });
     return ok({ token: signJwt({ sub: u.id, name: u.displayName }, env.jwtSecret) });
   }, { body: t.Object({ username: t.String({ minLength: 1 }), password: t.String({ minLength: 1 }) }) })
