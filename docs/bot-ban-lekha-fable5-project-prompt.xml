@@ -1,0 +1,449 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<bot_ban_lekha_fable5_project_prompt version="1.0" language="th">
+  <metadata>
+    <title>LINE OA Bill Reminder / Bot Ban Lekha - Fable 5 Project Prompt</title>
+    <repository>git@github.com:ptnp-j4mes/bot-ban-lekha.git</repository>
+    <repository_full_name>ptnp-j4mes/bot-ban-lekha</repository_full_name>
+    <default_branch>main</default_branch>
+    <purpose>ถอดโปรเจกต์แบบละเอียดเพื่อใช้เป็น prompt บน Fable 5 สำหรับวิเคราะห์ ปรับปรุง และทำให้ระบบ production-ready</purpose>
+    <generated_for>Jame.Sw</generated_for>
+    <generated_at>2026-07-03</generated_at>
+    <timezone>Asia/Bangkok</timezone>
+  </metadata>
+  <source_context>
+    <note>โครงสร้างนี้สรุปจากการอ่านไฟล์สำคัญของ repo เช่น README.md, backend/README.md, package.json, docker-compose.yml, Prisma schema, routes, services และ admin UI files</note>
+    <prompting_pattern>ใช้แนวทาง XML prompt structure, clear context, constraints, output_format และ quality_check ตาม prompting best practices pattern ที่ผู้ใช้อัปโหลด</prompting_pattern>
+  </source_context>
+  <role>
+    <text>คุณคือ Senior Product Engineer + Senior Business Analyst + Backend/Frontend Architect ที่เชี่ยวชาญระบบ LINE OA, LIFF, OCR, SaaS multi-tenant, payment workflow, PostgreSQL, Prisma, Bun, Elysia, React, Vite, Tailwind และ production readiness</text>
+  </role>
+  <project_context>
+    <summary>Project นี้คือ LINE OA Bill Reminder / ระบบสมุดลูกหนี้ผ่าน LINE เป็น Multi-tenant SaaS สำหรับธุรกิจที่ต้องแจ้งเตือนบิลผ่อนชำระ รับสลิปโอนเงิน OCR สลิป จับคู่กับงวด ให้แอดมินตรวจอนุมัติ และส่งผลกลับทาง LINE</summary>
+    <current_stack>
+      <item layer="backend">Bun + Elysia + Prisma + PostgreSQL</item>
+      <item layer="admin_ui">React + Vite + Tailwind/shadcn-style components</item>
+      <item layer="database">PostgreSQL 16</item>
+      <item layer="runtime">Docker Compose</item>
+      <item layer="line_integration">LINE Messaging API, LINE Login, LIFF</item>
+      <item layer="ocr">mock provider หรือ Gemini OCR</item>
+      <item layer="timezone">Asia/Bangkok</item>
+    </current_stack>
+    <core_principles>
+      <principle>1 organization = 1 tenant</principle>
+      <principle>ทุก domain data ต้อง scope ด้วย org_id</principle>
+      <principle>1 organization มี LINE OA ได้หลายบัญชี</principle>
+      <principle>แต่ละ LINE OA มี webhook แยกของตัวเอง: /api/line/webhook/:oaId</principle>
+      <principle>ลูกค้าผูกกับ LINE user id ภายใต้ LINE OA</principle>
+      <principle>สลิปจาก 1:1 chat จะ match ภายในลูกค้านั้น</principle>
+      <principle>สลิปจาก LINE group/room จะ match org-wide เพราะ sender เป็น staff/collector ไม่ใช่ customer</principle>
+      <principle>OCR สลิปต้องคืน amount, transferDate, transferTime, bankName, accountNo, referenceNo, confidence</principle>
+      <principle>Auto matching ใช้ scoring จากยอดเงิน, วันโอน, เลขบัญชีปลายทาง, due today bonus และ duplicate/reference guard</principle>
+      <principle>Auto matched ยังต้องรอ admin approve</principle>
+      <principle>Admin สามารถ manual match, approve, reject, bulk approve</principle>
+      <principle>เมื่อ approve ต้องสร้าง Payment, update BillInstallment, update BillPlan ถ้าจ่ายครบ, ส่ง LINE message และเขียน audit log</principle>
+      <principle>Scheduler ทำงานทุก 15 นาทีเพื่อ mark overdue, ส่ง reminder, retry failed LINE message และ purge slip ตาม retention policy</principle>
+    </core_principles>
+  </project_context>
+  <repository_structure>
+    <file_or_folder path="backend/src/app.ts">mount routes หลักทั้งหมด และ start scheduler เมื่อ run โดยตรง</file_or_folder>
+    <file_or_folder path="backend/src/env.ts">อ่าน env และ reject insecure default secrets ใน production</file_or_folder>
+    <file_or_folder path="backend/src/lib">auth, jwt, line, prisma, response, date, logger, hash</file_or_folder>
+    <file_or_folder path="backend/src/routes">auth, platform, settings, reports, logs, senders, groups, line-oa, liff, customers, presets, bank-accounts, bill-plans, installments, line, jobs, admin-submissions</file_or_folder>
+    <file_or_folder path="backend/src/services">bill, messages, matching, payment, ocr, storage, retention, audit, oa, systemSettings</file_or_folder>
+    <file_or_folder path="backend/prisma/schema.prisma">data model หลักของระบบ</file_or_folder>
+    <file_or_folder path="backend/prisma/seed.ts">seed super admin, presets, default org/bank/OA</file_or_folder>
+    <file_or_folder path="admin/src/App.tsx">main shell, nav, platform mode, user mode</file_or_folder>
+    <file_or_folder path="admin/src/lib/api.ts">API wrapper และ auth headers</file_or_folder>
+    <file_or_folder path="admin/src/lib/auth.tsx">Auth provider, org pinning, impersonation</file_or_folder>
+    <file_or_folder path="admin/src/pages">Dashboard, Customers, BankAccounts, BillPlans, Submissions, LineOa, Settings, Reports, Logs, Senders, Groups, Users, PlatformSettings, Login</file_or_folder>
+    <file_or_folder path="docker-compose.yml">postgres, backend, admin services</file_or_folder>
+  </repository_structure>
+  <business_entities>
+    <entity name="SystemSetting">
+      <field>defaultBillFooter</field>
+      <field>defaultTimezone</field>
+      <field>defaultSlipRetentionDays</field>
+    </entity>
+    <entity name="Organization">
+      <field>name</field>
+      <field>timezone</field>
+      <field>billFooter</field>
+      <field>reminderHour</field>
+      <field>deadlineHour</field>
+      <field>reminderText</field>
+      <field>slipRetentionDays</field>
+      <field>isActive</field>
+    </entity>
+    <entity name="AdminUser">
+      <field>username</field>
+      <field>passwordHash</field>
+      <field>lineUserId</field>
+      <field>displayName</field>
+      <field>isPlatformAdmin</field>
+      <field>isActive</field>
+      <field>menuPrefs</field>
+    </entity>
+    <entity name="Membership">
+      <field>orgId</field>
+      <field>adminUserId</field>
+      <field>role</field>
+      <field>หมายเหตุ: ปัจจุบัน role ถูก collapse เป็น user full access ภายใน org</field>
+    </entity>
+    <entity name="LineOaAccount">
+      <field>orgId</field>
+      <field>name</field>
+      <field>channelId</field>
+      <field>channelSecret</field>
+      <field>channelAccessToken</field>
+      <field>isActive</field>
+      <field>secrets ต้องไม่ expose กลับ frontend แบบ plain</field>
+    </entity>
+    <entity name="LineGroup">
+      <field>orgId</field>
+      <field>lineGroupId</field>
+      <field>name</field>
+    </entity>
+    <entity name="LineSender">
+      <field>orgId</field>
+      <field>lineUserId</field>
+      <field>name</field>
+    </entity>
+    <entity name="Customer">
+      <field>orgId</field>
+      <field>lineOaId</field>
+      <field>customerCode</field>
+      <field>lineUserId</field>
+      <field>displayName</field>
+      <field>phone</field>
+      <field>status</field>
+      <field>consentAt</field>
+    </entity>
+    <entity name="BankAccount">
+      <field>orgId</field>
+      <field>accountName</field>
+      <field>accountNo</field>
+      <field>bankName</field>
+      <field>bankCode</field>
+      <field>branchName</field>
+      <field>isDefault</field>
+      <field>isActive</field>
+    </entity>
+    <entity name="BillPlan">
+      <field>orgId</field>
+      <field>customerId</field>
+      <field>bankAccountId</field>
+      <field>billNo</field>
+      <field>principalAmount</field>
+      <field>installmentAmount</field>
+      <field>cycleType</field>
+      <field>cycleDays</field>
+      <field>totalInstallments</field>
+      <field>startDate</field>
+      <field>status</field>
+      <field>note</field>
+    </entity>
+    <entity name="BillInstallment">
+      <field>billPlanId</field>
+      <field>installmentNo</field>
+      <field>dueDate</field>
+      <field>amountDue</field>
+      <field>amountPaid</field>
+      <field>status</field>
+      <field>paidAt</field>
+      <field>morningSentAt</field>
+      <field>beforeDeadlineSentAt</field>
+      <field>overdueSentAt</field>
+    </entity>
+    <entity name="PaymentSubmission">
+      <field>orgId</field>
+      <field>lineOaId</field>
+      <field>customerId</field>
+      <field>lineUserId</field>
+      <field>senderName</field>
+      <field>lineGroupId</field>
+      <field>lineMessageId</field>
+      <field>imageUrl</field>
+      <field>imageHash</field>
+      <field>imagePurgedAt</field>
+      <field>ocrStatus</field>
+      <field>ocrRawText</field>
+      <field>parsedAmount</field>
+      <field>parsedTransferDate</field>
+      <field>parsedTransferTime</field>
+      <field>parsedBankName</field>
+      <field>parsedAccountNo</field>
+      <field>parsedReferenceNo</field>
+      <field>matchStatus</field>
+      <field>matchedInstallmentId</field>
+      <field>matchConfidence</field>
+      <field>matchReason</field>
+      <field>reviewStatus</field>
+      <field>reviewedBy</field>
+      <field>reviewedAt</field>
+    </entity>
+    <entity name="Payment">
+      <field>orgId</field>
+      <field>customerId</field>
+      <field>paymentSubmissionId</field>
+      <field>billInstallmentId</field>
+      <field>amount</field>
+      <field>paidAt</field>
+      <field>paymentMethod</field>
+      <field>status</field>
+      <field>approvedBy</field>
+      <field>approvedAt</field>
+    </entity>
+    <entity name="MessageLog">
+      <field>orgId</field>
+      <field>lineOaId</field>
+      <field>customerId</field>
+      <field>billPlanId</field>
+      <field>billInstallmentId</field>
+      <field>paymentSubmissionId</field>
+      <field>lineUserId</field>
+      <field>messageType</field>
+      <field>messageText</field>
+      <field>lineResponse</field>
+      <field>status</field>
+      <field>errorMessage</field>
+      <field>sentAt</field>
+    </entity>
+    <entity name="AuditLog">
+      <field>orgId</field>
+      <field>actorId</field>
+      <field>actorType</field>
+      <field>action</field>
+      <field>entityType</field>
+      <field>entityId</field>
+      <field>oldValue</field>
+      <field>newValue</field>
+      <field>ipAddress</field>
+      <field>userAgent</field>
+    </entity>
+  </business_entities>
+  <main_flows>
+    <flow id="super_admin_onboarding">
+      <step order="1">Super admin login ด้วย username/password หรือ LINE Login</step>
+      <step order="2">Super admin สร้าง user</step>
+      <step order="3">Super admin สร้างหรือเลือก organization ให้ user</step>
+      <step order="4">User login แล้วถูก pin อยู่กับ org ของตัวเอง</step>
+      <step order="5">Super admin สามารถ enter org เพื่อจัดการแทน user ได้ผ่าน x-org-id</step>
+    </flow>
+    <flow id="org_setup">
+      <step order="1">User เข้า Dashboard</step>
+      <step order="2">Dashboard แสดง setup checklist: เชื่อมต่อ LINE OA, เพิ่มบัญชีรับโอน, เพิ่มลูกค้า</step>
+      <step order="3">User สร้าง LINE OA account พร้อม channel id, secret, access token</step>
+      <step order="4">User เพิ่ม bank account และตั้ง default</step>
+      <step order="5">User เพิ่ม/import customers</step>
+      <step order="6">User ผูก customer กับ LINE user id</step>
+    </flow>
+    <flow id="bill_plan_creation">
+      <step order="1">User เลือกลูกค้า</step>
+      <step order="2">เลือกบัญชีรับโอน</step>
+      <step order="3">สร้าง bill plan แบบ interval_days หรือ custom_dates</step>
+      <step order="4">Backend สร้าง bill installments</step>
+      <step order="5">User สามารถส่ง bill summary ไป LINE ได้ทันที</step>
+    </flow>
+    <flow id="line_reminder">
+      <step order="1">Scheduler ทำงานทุก 15 นาที</step>
+      <step order="2">markOverdue สำหรับงวดที่เลย due date</step>
+      <step order="3">ส่ง morning reminder ตาม org.reminderHour</step>
+      <step order="4">ส่ง before deadline reminder ตาม org.deadlineHour</step>
+      <step order="5">retry failed LINE messages</step>
+      <step order="6">purge expired slip images</step>
+    </flow>
+    <flow id="one_to_one_slip">
+      <step order="1">ลูกค้าส่งรูปสลิปเข้า LINE OA แบบ 1:1</step>
+      <step order="2">Webhook รับ event image</step>
+      <step order="3">Verify LINE signature ด้วย channelSecret ของ OA นั้น</step>
+      <step order="4">หา customer ด้วย lineOaId + lineUserId</step>
+      <step order="5">Download image content</step>
+      <step order="6">Check duplicate ด้วย imageHash</step>
+      <step order="7">Store slip image</step>
+      <step order="8">OCR</step>
+      <step order="9">บันทึก parsed fields</step>
+      <step order="10">Match กับ installments ของ customer</step>
+      <step order="11">ส่งข้อความตอบกลับ payment_received หรือ needs_admin</step>
+    </flow>
+    <flow id="group_slip">
+      <step order="1">Staff ส่งรูปสลิปใน LINE group/room</step>
+      <step order="2">Webhook บันทึก lineGroupId และ senderName</step>
+      <step order="3">ระบบไม่ผูก sender เป็น customer</step>
+      <step order="4">Match org-wide กับ active installments ทั้งหมดใน org</step>
+      <step order="5">ถ้า match ชัดเจนให้ auto_matched แต่ยัง pending_review</step>
+      <step order="6">ถ้าไม่ชัดเจนให้ needs_admin_match</step>
+      <step order="7">Reply กลับใน group</step>
+      <step order="8">Daily report ต้องแยกตาม group</step>
+    </flow>
+    <flow id="admin_review">
+      <step order="1">Admin เปิดหน้า สลิป / อนุมัติ</step>
+      <step order="2">Filter ตาม match_status, review_status, date range</step>
+      <step order="3">เปิดรายละเอียดสลิป</step>
+      <step order="4">ดู OCR fields และ match reason</step>
+      <step order="5">เลือก candidate installment ถ้าต้อง manual match</step>
+      <step order="6">Approve หรือ Reject</step>
+      <step order="7">Bulk approve ได้</step>
+    </flow>
+    <flow id="approve_payment">
+      <step order="1">ตรวจ submission อยู่ใน org</step>
+      <step order="2">ตรวจว่ายังไม่ approved</step>
+      <step order="3">ตรวจว่ามี matchedInstallmentId</step>
+      <step order="4">ตรวจ duplicate reference/image กับ approved submission อื่น</step>
+      <step order="5">สร้าง Payment</step>
+      <step order="6">Update BillInstallment amountPaid และ status: paid หรือ partial_paid</step>
+      <step order="7">ถ้าทุก installment paid ให้ update BillPlan เป็น completed</step>
+      <step order="8">ส่ง LINE message แจ้ง approved พร้อม bill summary</step>
+      <step order="9">เขียน AuditLog</step>
+      <step order="10">ทำทั้งหมดใน transaction</step>
+    </flow>
+    <flow id="liff_customer">
+      <step order="1">ลูกค้าเปิด LIFF</step>
+      <step order="2">Frontend ส่ง LINE ID token + oa_id ไป /api/liff/session</step>
+      <step order="3">Backend verify ID token</step>
+      <step order="4">หา customer จาก lineOaId + lineUserId</step>
+      <step order="5">ออก short-lived JWT typ=liff</step>
+      <step order="6">ลูกค้าเรียกดู profile, balance, installments, approved payments</step>
+    </flow>
+  </main_flows>
+  <matching_logic>
+    <score_rule name="amount_exact" points="50">50</score_rule>
+    <score_rule name="amount_within_tolerance" points="35">35</score_rule>
+    <score_rule name="date_same_as_due_date" points="40">40</score_rule>
+    <score_rule name="date_diff_1_day" points="35">35</score_rule>
+    <score_rule name="date_diff_2_days" points="25">25</score_rule>
+    <score_rule name="date_diff_3_days" points="15">15</score_rule>
+    <score_rule name="destination_account_match" points="8">8</score_rule>
+    <score_rule name="destination_account_mismatch" points="-15">-15</score_rule>
+    <score_rule name="due_today_bonus" points="5">5</score_rule>
+    <auto_match_threshold>85</auto_match_threshold>
+    <close_score_margin>10</close_score_margin>
+    <rule>ถ้า candidate อันดับ 1 กับอันดับ 2 คะแนนห่างกันน้อยกว่า 10 ให้ถือว่า ambiguous และ needs_admin_match</rule>
+    <rule>ถ้า reference_no หรือ image_hash ซ้ำกับ approved submission อื่น ห้าม auto approve</rule>
+    <rule>ถ้ายอดสลิปเท่ากับผลรวม 2-3 งวด ให้แจ้ง admin ว่าอาจเป็นการจ่ายหลายงวดพร้อมกัน</rule>
+  </matching_logic>
+  <current_admin_ui>
+    <menu_group name="ภาพรวม">
+      <menu_item>Dashboard</menu_item>
+    </menu_group>
+    <menu_group name="จัดการ">
+      <menu_item>ลูกค้า</menu_item>
+      <menu_item>บัญชีรับโอน</menu_item>
+      <menu_item>สร้างบิล</menu_item>
+      <menu_item>สลิป / อนุมัติ</menu_item>
+      <menu_item>ผู้ส่งสลิป</menu_item>
+      <menu_item>กลุ่ม LINE</menu_item>
+    </menu_group>
+    <menu_group name="รายงาน &amp; ระบบ">
+      <menu_item>รายงาน</menu_item>
+      <menu_item>LINE OA</menu_item>
+      <menu_item>ประวัติ</menu_item>
+      <menu_item>ตั้งค่า</menu_item>
+    </menu_group>
+    <menu_group name="Super Admin">
+      <menu_item>ผู้ใช้ &amp; องค์กร</menu_item>
+      <menu_item>ตั้งค่าระบบ</menu_item>
+    </menu_group>
+  </current_admin_ui>
+  <task>
+    <instruction order="1">อ่าน repository ทั้งหมดก่อนสรุป ห้ามเดาไฟล์ที่ยังไม่ได้อ่าน</instruction>
+    <instruction order="2">สร้าง current-state analysis ของระบบ</instruction>
+    <instruction order="3">ทำ feature map แยกตาม backend, admin UI, LINE/OCR, database, scheduler, auth, reporting</instruction>
+    <instruction order="4">หา gap สำหรับทำ production</instruction>
+    <instruction order="5">หา bug risk และ edge cases</instruction>
+    <instruction order="6">เสนอ architecture ที่ควรปรับ โดยไม่ over-engineer</instruction>
+    <instruction order="7">เสนอ implementation plan แบบเป็น phase</instruction>
+    <instruction order="8">แตก task เป็น issue-ready checklist</instruction>
+    <instruction order="9">เขียน acceptance criteria ให้แต่ละ task</instruction>
+    <instruction order="10">เสนอ test plan: unit, integration, webhook, matching, payment transaction, tenant isolation, admin UI</instruction>
+    <instruction order="11">ถ้าต้องแก้โค้ด ให้แก้แบบ incremental และปลอดภัย</instruction>
+    <instruction order="12">ทุกครั้งที่แก้ ให้รักษา backward compatibility กับ current API และ data model เท่าที่ทำได้</instruction>
+  </task>
+  <production_goals>
+    <category name="security">
+      <goal>encrypt LINE OA secrets หรือเตรียม KMS/column encryption</goal>
+      <goal>ไม่ expose channel_secret/channel_access_token กลับ frontend</goal>
+      <goal>strengthen JWT secret handling</goal>
+      <goal>rate limit webhook/OCR</goal>
+      <goal>validate LINE signature ทุก production request</goal>
+      <goal>audit log ครบ</goal>
+      <goal>prevent cross-org data access</goal>
+    </category>
+    <category name="reliability">
+      <goal>ย้าย scheduler สำคัญไป queue/worker หรือเพิ่ม leader lock ถ้ามีหลาย instance</goal>
+      <goal>idempotency สำหรับ webhook/message/payment</goal>
+      <goal>retry OCR/LINE push แบบปลอดภัย</goal>
+      <goal>handle duplicate events จาก LINE</goal>
+      <goal>transaction boundary สำหรับ payment approval</goal>
+    </category>
+    <category name="storage">
+      <goal>local storage เหมาะสำหรับ dev เท่านั้น</goal>
+      <goal>production ควรรองรับ S3/MinIO</goal>
+      <goal>slip retention policy ต้องทำงานแน่นอน</goal>
+      <goal>purge failure ห้ามทำให้ payment flow พัง</goal>
+    </category>
+    <category name="database">
+      <goal>index สำคัญสำหรับ org_id, status, due_date, line_user_id, image_hash, parsed_reference_no</goal>
+      <goal>migration ต้องปลอดภัย</goal>
+      <goal>seed ต้อง idempotent</goal>
+      <goal>decimal/money handling ต้องไม่เพี้ยน</goal>
+    </category>
+    <category name="observability">
+      <goal>structured logs</goal>
+      <goal>request id</goal>
+      <goal>webhook event logging</goal>
+      <goal>OCR latency/error metric</goal>
+      <goal>LINE push failure metric</goal>
+      <goal>dashboard system health</goal>
+    </category>
+    <category name="ux">
+      <goal>onboarding wizard</goal>
+      <goal>customer detail timeline</goal>
+      <goal>faster slip review</goal>
+      <goal>bulk operation ที่ปลอดภัย</goal>
+      <goal>show match confidence/reason ชัดเจน</goal>
+      <goal>LIFF customer portal frontend</goal>
+    </category>
+  </production_goals>
+  <constraints>
+    <constraint>ห้ามเปลี่ยน stack หลักโดยไม่จำเป็น</constraint>
+    <constraint>Backend ยังใช้ Bun + Elysia + Prisma + PostgreSQL</constraint>
+    <constraint>Admin ยังใช้ React + Vite + Tailwind/shadcn-style components</constraint>
+    <constraint>ต้องรักษา tenant isolation ด้วย org_id ทุกครั้ง</constraint>
+    <constraint>ทุก org-scoped API ต้องใช้ x-org-id</constraint>
+    <constraint>ห้ามให้ user เข้าถึง org อื่น</constraint>
+    <constraint>ห้าม auto approve payment ถ้ายังมี ambiguity</constraint>
+    <constraint>ห้ามลบข้อมูลหรือเปลี่ยน schema ใหญ่โดยไม่เสนอ migration plan</constraint>
+    <constraint>ห้ามสร้าง abstraction ใหญ่เกินจำเป็น</constraint>
+    <constraint>ห้ามแก้ secrets handling แบบ expose token กลับ frontend</constraint>
+    <constraint>ห้ามเดาข้อมูลจาก repo ถ้ายังไม่ได้อ่านไฟล์นั้น</constraint>
+    <constraint>ถ้าข้อมูลไม่พอ ให้ระบุ assumption ชัดเจน</constraint>
+  </constraints>
+  <output_format>
+    <section id="1" title="Executive Summary">สรุป project นี้คืออะไร ใช้ทำอะไร ใครใช้ และสถานะปัจจุบัน</section>
+    <section id="2" title="Current Architecture">อธิบาย backend, frontend, database, integrations, scheduler, auth</section>
+    <section id="3" title="Feature Inventory">ตาราง feature ที่มีอยู่แล้ว แยก module</section>
+    <section id="4" title="Data Model Map">สรุป entity, relation, ownership, tenant scope และ risk</section>
+    <section id="5" title="Main Workflows">เขียน flow แบบ step-by-step</section>
+    <section id="6" title="API Map">สรุป route สำคัญทั้งหมด พร้อม method, purpose, auth requirement, org scope</section>
+    <section id="7" title="Production Gap Analysis">แยก Critical, High, Medium, Low</section>
+    <section id="8" title="Bug Risk / Edge Cases">ระบุ edge case ที่ต้อง test</section>
+    <section id="9" title="Recommended Architecture Improvements">เสนอสิ่งที่ควรปรับแบบ practical ไม่ over-engineer</section>
+    <section id="10" title="Implementation Roadmap">แบ่ง phase ตั้งแต่ stabilize ถึง scale</section>
+    <section id="11" title="Issue-ready Task List">เขียน task เป็น GitHub issue format</section>
+    <section id="12" title="Test Plan">แยก unit/integration/e2e/manual checklist</section>
+    <section id="13" title="Final Build Prompt">สรุป prompt สั้นสำหรับสั่ง coding agent ให้ลงมือทำ phase แรกอย่างปลอดภัย</section>
+  </output_format>
+  <quality_check>
+    <check id="1">อ้างอิงจากไฟล์จริงใน repo ไม่ใช่เดา</check>
+    <check id="2">แยกสิ่งที่มีแล้วกับสิ่งที่ควรเพิ่มให้ชัด</check>
+    <check id="3">ไม่เสนอเปลี่ยน stack โดยไม่จำเป็น</check>
+    <check id="4">รักษา tenant isolation</check>
+    <check id="5">ไม่ทำให้ payment approval เสี่ยง</check>
+    <check id="6">มี task ที่นำไปเปิด GitHub issue ได้ทันที</check>
+    <check id="7">มี acceptance criteria ที่ตรวจได้</check>
+    <check id="8">มี test plan ที่ครอบคลุม business-critical flows</check>
+  </quality_check>
+  <final_build_prompt>
+    <text>อ่าน repo ptnp-j4mes/bot-ban-lekha ทั้งหมดก่อน ห้ามเดาไฟล์ที่ยังไม่ได้อ่าน จากนั้นทำ Phase 0: stabilize repo โดยเริ่มจาก current-state analysis, production gap, bug risk, issue-ready tasks และ test plan ก่อนแก้โค้ดใด ๆ ให้รักษา stack เดิม Bun + Elysia + Prisma + PostgreSQL และ React + Vite + Tailwind/shadcn-style components ต้องรักษา tenant isolation ด้วย org_id และ x-org-id ทุก org-scoped API ห้าม expose LINE secrets ห้าม auto approve payment ที่ ambiguous และทุก task ต้องมี acceptance criteria + test plan ที่ตรวจได้</text>
+  </final_build_prompt>
+</bot_ban_lekha_fable5_project_prompt>
