@@ -439,7 +439,8 @@ test("purgeSlipImage: clears image but keeps OCR/match metadata + image_hash, id
   const org = await mkOrg();
   const oa = await mkOa(org.id);
   const { customer, inst } = await makePlan(org.id);
-  const res = await webhook(oa.id, imageEvent(customer.lineUserId!, `pm${rnd()}`));
+  const linked = await prisma.customer.update({ where: { id: customer.id }, data: { lineOaId: oa.id, lineUserId: `Upm${rnd()}` } });
+  const res = await webhook(oa.id, imageEvent(linked.lineUserId!, `pm${rnd()}`));
   expect(res.status).toBe(200);
   const sub = await prisma.paymentSubmission.findFirst({ where: { lineOaId: oa.id, customerId: customer.id }, orderBy: { createdAt: "desc" } });
   expect(sub!.imageUrl).toBeTruthy();
@@ -476,7 +477,7 @@ test("purgeSlipImage: never deletes a file outside the storage root, still clear
   const r = await purgeSlipImage(sub.id);
   expect(r.purged).toBe(true); // DB pointer cleared, but...
   const { access } = await import("node:fs/promises");
-  await expect(access("/etc/passwd")).resolves.toBeUndefined(); // ...the outside file is untouched
+  await access("/etc/passwd"); // ...the outside file is untouched (throws if it were deleted)
   const after = await prisma.paymentSubmission.findUnique({ where: { id: sub.id } });
   expect(after!.ocrRawText).toBe("raw"); // metadata untouched either way
 });
@@ -520,7 +521,8 @@ test("retention 0: webhook purges the slip immediately after OCR, metadata survi
   await prisma.organization.update({ where: { id: org.id }, data: { slipRetentionDays: 0 } });
   const oa = await mkOa(org.id);
   const { customer } = await makePlan(org.id);
-  const res = await webhook(oa.id, imageEvent(customer.lineUserId!, `z${rnd()}`));
+  const linked = await prisma.customer.update({ where: { id: customer.id }, data: { lineOaId: oa.id, lineUserId: `Uz${rnd()}` } });
+  const res = await webhook(oa.id, imageEvent(linked.lineUserId!, `z${rnd()}`));
   expect(res.status).toBe(200);
   const sub = await prisma.paymentSubmission.findFirst({ where: { lineOaId: oa.id, customerId: customer.id }, orderBy: { createdAt: "desc" } });
   expect(sub!.imageUrl).toBeNull(); // purged right after processing

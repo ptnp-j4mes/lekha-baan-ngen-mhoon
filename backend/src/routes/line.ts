@@ -9,7 +9,7 @@ import { getOcrService, detectImageMime, mimeExt } from "../services/ocr";
 import { processSubmission } from "../services/payment";
 import { effectiveRetentionDaysForOrg, purgeSlipImage } from "../services/retention";
 import { captureError } from "../lib/logger";
-import { env } from "../env";
+import { env, isProduction } from "../env";
 import {
   sendAndLog,
   renderTextHelp,
@@ -29,7 +29,9 @@ export const lineRoutes = new Elysia().post(
     const oa = await prisma.lineOaAccount.findUnique({ where: { id: params.oaId } });
     if (!oa || !oa.isActive) throw new ApiError("NOT_FOUND", "Unknown or inactive LINE OA");
 
-    // Security: verify signature with THIS OA's channel secret (skip only if unset, dev).
+    // Security: verify signature with THIS OA's channel secret. An OA without a secret is
+    // tolerated in dev only — production always verifies.
+    if (isProduction && !oa.channelSecret) throw new ApiError("UNAUTHORIZED", "LINE OA has no channel secret");
     if (oa.channelSecret) {
       if (!verifySignature(body.__raw ?? "", headers["x-line-signature"], oa.channelSecret))
         throw new ApiError("UNAUTHORIZED", "Invalid LINE signature");
@@ -38,6 +40,15 @@ export const lineRoutes = new Elysia().post(
     for (const ev of events) {
       try {
         if (ev.type !== "message") continue;
+        // LINE redelivers events it thinks we missed; skip any message we already recorded
+        // so the customer doesn't get double replies (and slips aren't reprocessed).
+        if (ev.deliveryContext?.isRedelivery && ev.message?.id) {
+          const seen = await prisma.paymentSubmission.findFirst({
+            where: { lineOaId: oa.id, lineMessageId: ev.message.id },
+            select: { id: true },
+          });
+          if (seen) continue;
+        }
         if (ev.message?.type === "image") await handleImage(ev, oa);
         else await handleNonImage(ev, oa);
       } catch (e) {

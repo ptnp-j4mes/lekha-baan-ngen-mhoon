@@ -15,6 +15,9 @@ export const env = {
   // Customer-facing LIFF app channel id (ID token audience) — separate from admin LINE Login.
   lineLiffChannelId: process.env.LINE_LIFF_CHANNEL_ID ?? "",
   autoApprove: process.env.PAYMENT_AUTO_APPROVE_ENABLED === "true",
+  // Key for at-rest encryption of LINE OA channel secrets/tokens (any string; hashed to 256 bits).
+  // Empty = store plaintext (dev only). Required in production.
+  secretsEncKey: process.env.SECRETS_ENC_KEY ?? "",
   storageDriver: process.env.STORAGE_DRIVER ?? "local",
   localStoragePath: process.env.LOCAL_STORAGE_PATH ?? "./storage",
   // Slip image retention (days) before the local file is purged; 0 = purge right after OCR/process.
@@ -39,7 +42,9 @@ const INSECURE_DEFAULTS: Record<string, string> = {
   SUPER_ADMIN_PASSWORD: "superadmin",
 };
 
-if (process.env.NODE_ENV === "production") {
+export const isProduction = process.env.NODE_ENV === "production";
+
+if (isProduction) {
   const bad = Object.entries(INSECURE_DEFAULTS)
     .filter(([k, def]) => (process.env[k] ?? def) === def)
     .map(([k]) => k);
@@ -48,4 +53,6 @@ if (process.env.NODE_ENV === "production") {
       `Refusing to start in production with default secrets: ${bad.join(", ")}. Set strong values (e.g. \`openssl rand -hex 32\`).`
     );
   }
+  if (!env.secretsEncKey)
+    throw new Error("SECRETS_ENC_KEY is required in production (at-rest encryption of LINE OA secrets).");
 }

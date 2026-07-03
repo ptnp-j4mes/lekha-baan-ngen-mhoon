@@ -7,6 +7,14 @@ datasource db {
   url      = env("DATABASE_URL")
 }
 
+// Leader-election lease for background jobs (one leader across instances). One row per job id.
+model JobLock {
+  id         String   @id
+  leaseUntil DateTime @map("lease_until")
+
+  @@map("job_locks")
+}
+
 // Platform-wide settings (super admin). Singleton: always the row with id = "system".
 model SystemSetting {
   id                       String   @id @default("system")
@@ -228,6 +236,8 @@ model BillInstallment {
 
   @@unique([billPlanId, installmentNo])
   @@unique([billPlanId, dueDate])
+  // Scheduler + overdue scans filter by status/due_date across all plans.
+  @@index([status, dueDate])
   @@map("bill_installments")
 }
 
@@ -279,6 +289,8 @@ model PaymentSubmission {
   @@index([lineUserId])
   @@index([parsedReferenceNo])
   @@index([imageHash])
+  // Admin review queue: filter by org + review status, newest first.
+  @@index([orgId, reviewStatus, createdAt])
   @@map("payment_submissions")
 }
 
@@ -332,6 +344,7 @@ model MessageLog {
   paymentSubmission PaymentSubmission? @relation(fields: [paymentSubmissionId], references: [id])
 
   @@index([orgId])
+  @@index([status]) // retry job scans for failed sends
   @@map("message_logs")
 }
 

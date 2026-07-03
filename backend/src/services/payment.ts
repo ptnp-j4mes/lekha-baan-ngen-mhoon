@@ -16,6 +16,10 @@ import {
 
 type Tx = PrismaClient | Prisma.TransactionClient;
 
+// Money math happens in JS floats (satang precision); round to 2 decimals before writing back
+// so accumulated amountPaid never drifts (0.1 + 0.2 style).
+const round2 = (n: number) => Math.round(n * 100) / 100;
+
 // Is the slip's reference_no / image_hash free of an already-approved submission?
 async function referenceUnique(db: Tx, sub: { id: string; parsedReferenceNo: string | null; imageHash: string | null }) {
   const keys: Prisma.PaymentSubmissionWhereInput[] = [];
@@ -146,9 +150,9 @@ export async function approveSubmission(submissionId: string, actorId: string, o
 
     if (!(await referenceUnique(tx, sub))) throw new ApiError("DUPLICATE_SLIP", "Reference/image already used");
 
-    const amount = sub.parsedAmount ? Number(sub.parsedAmount) : Number(inst.amountDue);
+    const amount = round2(sub.parsedAmount ? Number(sub.parsedAmount) : Number(inst.amountDue));
     const customerId = sub.customerId ?? inst.billPlan.customerId;
-    const newPaid = Number(inst.amountPaid) + amount;
+    const newPaid = round2(Number(inst.amountPaid) + amount);
     const status = newPaid >= Number(inst.amountDue) ? "paid" : "partial_paid";
     const paidAt = sub.parsedTransferDate ?? new Date();
 
@@ -212,6 +216,7 @@ export async function approveSubmission(submissionId: string, actorId: string, o
 // installment paid/partial, completes the plan, and notifies the customer if LINE-linked.
 export async function recordManualPayment(installmentId: string, amount: number, actorId: string, orgId: string, method = "cash") {
   if (!(amount > 0)) throw new ApiError("VALIDATION_ERROR", "amount must be > 0");
+  amount = round2(amount);
   return prisma.$transaction(async (tx) => {
     const inst = await tx.billInstallment.findFirst({
       where: { id: installmentId, billPlan: { orgId } },
@@ -220,7 +225,7 @@ export async function recordManualPayment(installmentId: string, amount: number,
     if (!inst) throw new ApiError("NOT_FOUND", "Installment not found");
     if (inst.status === "paid") throw new ApiError("INSTALLMENT_ALREADY_PAID", "Installment already paid");
 
-    const newPaid = Number(inst.amountPaid) + amount;
+    const newPaid = round2(Number(inst.amountPaid) + amount);
     const status = newPaid >= Number(inst.amountDue) ? "paid" : "partial_paid";
     const paidAt = new Date();
     const payment = await tx.payment.create({
